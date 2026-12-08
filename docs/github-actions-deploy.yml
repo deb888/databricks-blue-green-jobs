@@ -1,0 +1,43 @@
+name: Blue-Green Deploy Databricks Job
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: switch or rollback (manual, approved)
+        type: choice
+        options: [switch, rollback]
+
+jobs:
+  deploy-green:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: PYTHONPATH=src python -m pytest -q
+      # Deploy + smoke test + DQ checks on GREEN only. Blue stays live.
+      - run: PYTHONPATH=src python -m bluegreen deploy --config config.json
+
+  switch-or-rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production   # require manual approval in repo settings
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: >
+          PYTHONPATH=src python -m bluegreen
+          ${{ inputs.action }} --config config.json --yes
